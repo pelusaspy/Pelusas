@@ -8,6 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -17,12 +18,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: "platform-tools"
-      - name: Install Android platform
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: |
+          SDKMANAGER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -type f -name sdkmanager | head -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "Android SDK manager not found"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -33,6 +38,35 @@ jobs:
         run: |
           unzip -q PelusasAndroid_Actualizacion_Global_0.2.4.zip -d /tmp/pelusas-source
           test -f /tmp/pelusas-source/PelusasAndroid/app/build.gradle.kts
+
+      - name: Fix Java and Kotlin compatibility
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("/tmp/pelusas-source/PelusasAndroid/app/build.gradle.kts")
+          content = path.read_text()
+
+          if "sourceCompatibility = JavaVersion.VERSION_17" not in content:
+              marker = "    buildFeatures {"
+              if marker not in content:
+                  raise SystemExit("Could not find buildFeatures block")
+
+              fix = """    compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+
+          """
+              content = content.replace(marker, fix + marker, 1)
+              path.write_text(content)
+
+          print("Java and Kotlin configured for JVM 17")
+          PY
 
       - name: Run unit tests
         run: gradle -p /tmp/pelusas-source/PelusasAndroid testDebugUnitTest
