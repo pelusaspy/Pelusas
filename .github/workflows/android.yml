@@ -35,6 +35,25 @@ jobs:
       - name: Extraer Pelusas
         run: unzip PelusasAndroid_partida_local.zip -d source
 
+      - name: Corregir compatibilidad Java y Kotlin
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("source/PelusasAndroid/app/build.gradle.kts")
+          s = p.read_text()
+          marker = "    buildFeatures { compose = true }"
+          addition = """    compileOptions {
+                sourceCompatibility = JavaVersion.VERSION_17
+                targetCompatibility = JavaVersion.VERSION_17
+            }
+            kotlinOptions {
+                jvmTarget = "17"
+            }
+          """
+          assert marker in s, "No se encontró la configuración esperada"
+          p.write_text(s.replace(marker, addition + marker, 1))
+          PY
+
       - name: Probar y construir APK
         working-directory: source/PelusasAndroid
         run: |
